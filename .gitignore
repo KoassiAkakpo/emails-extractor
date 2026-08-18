@@ -1,0 +1,10 @@
+node_modules/
+out/
+release/
+dist/
+
+# Artefacts de compilation TypeScript (projets composites)
+*.tsbuildinfo
+
+.DS_Store
+*.log
