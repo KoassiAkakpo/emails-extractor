@@ -1,0 +1,242 @@
+# Construit les quatre artefacts de distribution à chaque tag `vX.Y.Z`, les signe
+# si les secrets de signature sont présents, et dépose un brouillon de release.
+#
+# Sans secret configuré, le workflow reste vert et produit des binaires NON
+# SIGNÉS : le dépôt doit rester construisible par quiconque, y compris depuis un
+# fork qui n'a accès à aucun secret.
+#
+# Secrets attendus (Settings > Secrets and variables > Actions) :
+#   macOS   APPLE_IDENTITY               « Developer ID Application: Nom (TEAMID) »
+#           MAC_CSC_LINK                 certificat .p12 encodé en base64
+#           MAC_CSC_KEY_PASSWORD         mot de passe du .p12
+#           APPLE_ID                     compte Apple Developer (notarisation)
+#           APPLE_APP_SPECIFIC_PASSWORD  mot de passe d'application
+#           APPLE_TEAM_ID                identifiant d'équipe
+#   Windows WIN_CSC_LINK                 certificat .pfx encodé en base64
+#           WIN_CSC_KEY_PASSWORD         mot de passe du .pfx
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # construction d'essai, sans release
+
+permissions:
+  contents: read
+
+# Un tag ne s'annule jamais en cours de route ; une branche, si.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  # LTS. Le développement local tourne sur Node 26 ; les deux conviennent.
+  NODE_VERSION: '24'
+
+jobs:
+  verify:
+    name: Vérification (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      # La vérification n'exécute pas Electron : seuls ses types servent, et ils
+      # sont dans le paquet npm. Cela évite 100 Mo de téléchargement par job.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    strategy:
+      fail-fast: false
+      # Windows en plus de Linux : les fins de ligne CSV et les chemins sont
+      # les seuls endroits où le code diffère par plateforme.
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Types
+        run: npm run typecheck
+
+      - name: Lint et format
+        if: runner.os == 'Linux'
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Le tag correspond à la version de package.json
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "::error::tag $GITHUB_REF_NAME mais package.json est en $pkg" >&2
+            exit 1
+          fi
+          echo "version $pkg"
+
+  build-mac:
+    name: macOS — DMG arm64 + x64
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    # La notarisation est un aller-retour chez Apple : quelques minutes en
+    # général, beaucoup plus quand leur file d'attente est chargée.
+    timeout-minutes: 60
+    env:
+      # `secrets` n'est pas lisible depuis un `if:` de job ou d'étape ; on passe
+      # donc par une variable d'environnement, qui l'est.
+      SIGNE: ${{ secrets.APPLE_IDENTITY != '' && secrets.MAC_CSC_LINK != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      # `--publish never` : electron-builder publie de lui-même quand il détecte
+      # un tag et un jeton. La release est créée plus bas, explicitement.
+      - name: Construire et signer
+        if: env.SIGNE == 'true'
+        env:
+          APPLE_IDENTITY: ${{ secrets.APPLE_IDENTITY }}
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npm run dist:mac:signed -- --publish never
+
+      - name: Construire sans signature
+        if: env.SIGNE != 'true'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist:mac -- --publish never
+
+      # Le ticket de notarisation est scellé sur le .app et non sur le DMG :
+      # @electron/notarize agit avant la fabrication de l'image disque.
+      - name: Contrôler signature et scellé de notarisation
+        if: env.SIGNE == 'true'
+        run: |
+          for app in "release/mac/Emails Extractor.app" "release/mac-arm64/Emails Extractor.app"; do
+            echo "→ $app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            xcrun stapler validate "$app"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: release/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  build-win:
+    name: Windows — Setup + portable x64
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      SIGNE: ${{ secrets.WIN_CSC_LINK != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      # Une seule commande pour les deux cas : côté Windows la signature est
+      # entièrement pilotée par l'environnement. CSC_LINK vide = non signé.
+      - name: Construire (signature si certificat fourni)
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: npm run dist:win -- --publish never
+
+      - name: Contrôler la signature Authenticode
+        if: env.SIGNE == 'true'
+        shell: pwsh
+        run: |
+          $exes = Get-ChildItem release/*.exe
+          if ($exes.Count -eq 0) { throw 'aucun .exe produit' }
+          foreach ($exe in $exes) {
+            $sig = Get-AuthenticodeSignature $exe.FullName
+            "$($exe.Name) : $($sig.Status)"
+            if ($sig.Status -ne 'Valid') { throw "signature invalide : $($exe.Name)" }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          # Le .blockmap ne sert qu'à l'auto-update, qui est désactivé.
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Brouillon de release
+    needs: [build-mac, build-win]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefacts
+          merge-multiple: true
+
+      - name: Empreintes SHA-256
+        working-directory: artefacts
+        run: |
+          ls -la
+          # Globs explicites : un « * » embarquerait un SHA256SUMS.txt déjà présent.
+          sha256sum *.dmg *.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Notes de version
+        run: |
+          cat > notes.md <<'EOF'
+          Extracteur d'emails — application de bureau **100 % hors ligne** :
+          aucune donnée ne quitte l'ordinateur.
+
+          | Fichier | Pour |
+          | --- | --- |
+          | `…-arm64.dmg` | macOS Apple Silicon |
+          | `…-x64.dmg` | macOS Intel |
+          | `…-Setup-x64.exe` | Windows, installation |
+          | `…-Portable-x64.exe` | Windows, sans installation |
+
+          `SHA256SUMS.txt` permet de vérifier les téléchargements
+          (`shasum -a 256 -c SHA256SUMS.txt`).
+
+          Si les binaires ne sont pas signés, voir « Installer une version non
+          signée » dans le README pour passer Gatekeeper et SmartScreen.
+          EOF
+
+      - name: Créer le brouillon
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Brouillon volontairement : la publication reste une décision humaine.
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            --draft \
+            artefacts/*

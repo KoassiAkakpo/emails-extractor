@@ -89,6 +89,58 @@ npm run dist:win:signed
 Le hardened runtime et les entitlements (`build/entitlements.mac.plist`) sont déjà
 configurés ; ils ne s'appliquent que lorsqu'une identité est fournie.
 
+## Publication automatique (CI)
+
+`.github/workflows/release.yml` construit les quatre artefacts sur des runners GitHub :
+macOS pour les DMG, Windows pour les `.exe`. Chaque cible est donc construite nativement,
+ce qui évite la construction croisée et les expirations de `makensis`.
+
+| Événement                                | Ce qui tourne                                                        |
+| ---------------------------------------- | -------------------------------------------------------------------- |
+| push sur `main`, pull request            | vérification seule : types, lint, tests, sur Linux et Windows        |
+| tag `vX.Y.Z`                             | vérification, les quatre artefacts, puis un **brouillon** de release |
+| exécution manuelle (`workflow_dispatch`) | vérification et artefacts, sans release                              |
+
+```bash
+npm version patch          # ou minor / major : met à jour package.json et pose le tag
+git push origin main --follow-tags
+```
+
+Le tag doit correspondre au champ `version` de `package.json` : sinon le workflow échoue
+avant de construire, plutôt que de publier des fichiers mal étiquetés. La release est créée
+en **brouillon** — fichiers, notes et empreintes `SHA256SUMS.txt` prêts, la publication
+restant une décision manuelle.
+
+### Secrets de signature
+
+Sans aucun secret, le workflow reste vert et produit des binaires **non signés** : le dépôt
+doit rester construisible par quiconque, y compris depuis un fork, qui n'a accès à aucun
+secret. Renseigner ces secrets dans **Settings > Secrets and variables > Actions** active la
+signature, la notarisation, et leur contrôle :
+
+| Secret                        | Contenu                                          |
+| ----------------------------- | ------------------------------------------------ |
+| `APPLE_IDENTITY`              | `Developer ID Application: Nom (TEAMID)`         |
+| `MAC_CSC_LINK`                | certificat `.p12` encodé en base64               |
+| `MAC_CSC_KEY_PASSWORD`        | mot de passe du `.p12`                           |
+| `APPLE_ID`                    | compte Apple Developer                           |
+| `APPLE_APP_SPECIFIC_PASSWORD` | mot de passe d'application, pour la notarisation |
+| `APPLE_TEAM_ID`               | identifiant d'équipe                             |
+| `WIN_CSC_LINK`                | certificat `.pfx` encodé en base64               |
+| `WIN_CSC_KEY_PASSWORD`        | mot de passe du `.pfx`                           |
+
+```bash
+base64 -i certificat.p12 | pbcopy   # contenu à coller dans MAC_CSC_LINK
+```
+
+Les deux plateformes sont indépendantes : les secrets Apple seuls signent et notarisent les
+DMG en laissant les `.exe` non signés, et inversement.
+
+Après construction, le workflow contrôle ce qu'il a produit — `codesign --verify --deep
+--strict` puis `xcrun stapler validate` sur macOS, `Get-AuthenticodeSignature` sur
+Windows — et échoue si une signature manque alors qu'un certificat avait été fourni. Sans
+ce contrôle, une release non signée pourrait sortir sans que rien ne l'indique.
+
 ## Icône
 
 `build/icon.png` (1024×1024) est la source unique : electron-builder en dérive le `.icns`
@@ -103,11 +155,13 @@ par votre propre visuel si vous en avez un.
 
 ## Installer une version non signée
 
-Les builds du jalon 1 ne sont ni signés ni notarisés. Au premier lancement :
+Les binaires publiés sans certificat ne sont ni signés ni notarisés. Au premier lancement :
 
 - **macOS** — Gatekeeper bloque l'ouverture. Clic droit sur l'application > **Ouvrir**, ou
   Réglages Système > Confidentialité et sécurité > **Ouvrir quand même**.
 - **Windows** — SmartScreen affiche « Éditeur inconnu ». **Informations complémentaires** >
   **Exécuter quand même**.
 
-Ces avertissements disparaîtront au jalon 3, avec la signature Apple et Authenticode.
+Ces avertissements disparaissent dès que les secrets de signature sont configurés
+(voir « Publication automatique (CI) ») : les DMG sont alors notarisés par Apple et les
+.exe signés en Authenticode.

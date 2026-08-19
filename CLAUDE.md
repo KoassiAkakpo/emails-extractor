@@ -43,6 +43,7 @@ livrer de plus.
 
 ```
 .
+├── .github/workflows/release.yml # CI : vérifie, construit et signe sur tag
 ├── CLAUDE.md / FEATURE.md / README.md
 ├── email-extractor.html          # prototype d'origine, référence — ne pas supprimer
 ├── electron.vite.config.ts / electron-builder.yml / vitest.config.mts
@@ -282,6 +283,24 @@ pour les différences réelles listées ci-dessus.
   rester pur. Les tests ont leur propre `tsconfig.test.json` avec les types Node, puisqu'ils
   tournent dans Node. Ne pas ajouter `"types": ["node"]` à la configuration web pour faire
   taire une erreur : c'est le garde-fou qui saute.
+- **electron-builder publie de lui-même sur un tag.** Dès qu'il détecte un tag et un jeton
+  GitHub dans l'environnement, il crée ou complète une release. La CI passe donc
+  `--publish never` : la release est créée explicitement, en brouillon, par la CLI `gh`.
+  `npm run dist:mac -- --publish never` place bien le drapeau sur `electron-builder` et non
+  sur `npm run build` : npm ajoute les arguments à la fin du script, donc à la dernière
+  commande de la chaîne `&&`.
+- **`secrets` n'est pas lisible depuis un `if:`** dans GitHub Actions, ni au niveau du job
+  ni au niveau de l'étape. Pour brancher sur la présence d'un certificat, passer par une
+  variable d'environnement du job (`SIGNE: ${{ secrets.X != '' }}`) puis tester
+  `env.SIGNE == 'true'`. Sans secret, la CI construit non signé plutôt que d'échouer :
+  un fork n'a accès à aucun secret.
+- **Le log de signature Windows ment.** electron-builder écrit `signing with signtool.exe`
+  même sans certificat, et produit malgré tout un binaire non signé (table de certificats
+  du PE vide). Ne jamais conclure du log : la CI vérifie avec `Get-AuthenticodeSignature`,
+  et localement en lisant l’entrée 4 du data directory du PE.
+- **Les DMG sortent dans deux dossiers aux noms fixes** : `release/mac` contient le x64 et
+  `release/mac-arm64` l'arm64, quelle que soit l'architecture de la machine de build.
+  C'est ce que vérifie l'étape `codesign` de la CI.
 - **`ELECTRON_RUN_AS_NODE`** : si cette variable est présente dans l'environnement (c'est le
   cas dans certains shells d'agent), le binaire Electron démarre comme un simple Node —
   aucune fenêtre, et `require('electron').app` vaut `undefined`. Lancer alors
