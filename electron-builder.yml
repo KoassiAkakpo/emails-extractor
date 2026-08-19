@@ -14,6 +14,12 @@ files:
   - out/**
   - package.json
 
+# L'icône est copiée dans les ressources : le panneau « À propos » de Windows
+# et de Linux la lit par chemin de fichier (macOS la prend dans le bundle).
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+
 asar: true
 # Nom par défaut (DMG). Les cibles Windows le redéfinissent : NSIS et portable
 # produisent toutes deux un .exe et s'écraseraient mutuellement.

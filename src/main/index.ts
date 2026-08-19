@@ -1,6 +1,7 @@
 import { app, BrowserWindow, nativeTheme, screen, session, shell } from 'electron'
 import { join } from 'node:path'
 import { fitBoundsToScreens, type WindowBounds } from '../shared/preferences'
+import { configureAboutPanel } from './about'
 import { registerIpc } from './ipc'
 import { buildMenu } from './menu'
 import { PersistentStore, storeFilePath } from './store'
@@ -94,6 +95,7 @@ function createWindow(): BrowserWindow {
 app.whenReady().then(async () => {
   await store.load()
   nativeTheme.themeSource = store.preferences.theme
+  configureAboutPanel()
 
   // Refus systématique des permissions web (caméra, géoloc, notifications…).
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>

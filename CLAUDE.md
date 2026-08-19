@@ -52,6 +52,7 @@ livrer de plus.
 │   ├── main/                     # I/O disque, dialogues, menus — jamais de logique métier
 │   │   ├── index.ts              # fenêtre, cycle de vie, durcissement
 │   │   ├── menu.ts               # menus natifs macOS / Windows
+│   │   ├── about.ts              # panneau « À propos » et nom affiché
 │   │   ├── ipc.ts                # handlers `files:open` et `export:save`
 │   │   ├── files.ts              # dialogues ouvrir/enregistrer, lecture des octets
 │   │   ├── write-file.ts         # écriture disque (sans Electron, donc testable)
@@ -266,6 +267,12 @@ pour les différences réelles listées ci-dessus.
 - **`makensis` peut expirer sur macOS** (« timed out after 4 minutes ») en construction
   croisée, de façon intermittente : relancer `npm run dist:win`. Si l'échec se répète,
   construire sur Windows ou sur un runner CI Windows plutôt que d'augmenter le délai.
+- **Le panneau « À propos » de macOS ne prend pas son icône dans le code.** `iconPath` de
+  `setAboutPanelOptions` n'est honoré que par Windows et Linux ; macOS lit l'icône du bundle.
+  En développement l'app tourne dans `Electron.app`, donc le panneau affiche le logo et le nom
+  d'Electron quoi qu'on fasse — c'est normal, et correct dans le build packagé. Seul le
+  _contenu_ (nom affiché, version, copyright, crédits) est réglable dans les deux cas, via
+  `configureAboutPanel()`.
 - **La géométrie de fenêtre n'est enregistrée que sur `resize`, `move` et `close`.** Une
   fenêtre jamais déplacée ne déclenchait rien : `before-quit` relève donc la géométrie de
   toutes les fenêtres avant d'écrire. Un processus tué par signal ne sauvegarde rien, ce

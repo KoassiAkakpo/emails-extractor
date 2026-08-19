@@ -8,6 +8,7 @@ import {
 } from 'electron'
 import type { MenuAction } from '../shared/types'
 import type { ThemeChoice } from '../shared/preferences'
+import { APP_DISPLAY_NAME } from './about'
 import { broadcastPreferences } from './ipc'
 import type { PersistentStore } from './store'
 
@@ -149,7 +150,9 @@ export function buildMenu(targetWindow: () => BrowserWindow | null, store: Persi
       },
       ...(isMac
         ? []
-        : ([{ role: 'about', label: "À propos de l'application" }] as MenuItemConstructorOptions[]))
+        : ([
+            { role: 'about', label: `À propos d'${APP_DISPLAY_NAME}` }
+          ] as MenuItemConstructorOptions[]))
     ]
   }
 
@@ -159,7 +162,7 @@ export function buildMenu(targetWindow: () => BrowserWindow | null, store: Persi
           {
             label: app.name,
             submenu: [
-              { role: 'about', label: `À propos de ${app.name}` },
+              { role: 'about', label: `À propos d'${APP_DISPLAY_NAME}` },
               { type: 'separator' },
               { label: 'Préférences…', accelerator: 'Cmd+,', click: send('preferences') },
               { type: 'separator' },
