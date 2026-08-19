@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { addHistoryEntry } from '../src/shared/history'
 import { DEFAULT_PREFERENCES } from '../src/shared/preferences'
@@ -116,15 +116,22 @@ describe('PersistentStore', () => {
   })
 
   it('ne jette pas quand le dossier est inaccessible', async () => {
-    const store = new PersistentStore('/proc/interdit/preferences.json', 0)
+    // Un fichier ordinaire tient lieu de dossier parent : l'écriture échoue sur
+    // les trois plateformes, sans dépendre d'un chemin système particulier.
+    const obstacle = newPath()
+    writeFileSync(obstacle, 'pas un dossier')
+    const store = new PersistentStore(join(obstacle, 'preferences.json'), 0)
     await store.load()
     store.setPreferences({ theme: 'dark' })
     await expect(store.flush()).resolves.toBeUndefined()
   })
 
   it('compose le chemin dans le dossier de données', () => {
-    expect(storeFilePath('/Users/x/Library/Application Support/App')).toBe(
-      '/Users/x/Library/Application Support/App/preferences.json'
-    )
+    // `join` produit « \ » sous Windows : on vérifie la composition, pas le
+    // séparateur.
+    const directory = join('donnees', 'Emails Extractor')
+    const path = storeFilePath(directory)
+    expect(basename(path)).toBe('preferences.json')
+    expect(dirname(path)).toBe(directory)
   })
 })
