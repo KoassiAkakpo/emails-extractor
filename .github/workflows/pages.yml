@@ -1,0 +1,67 @@
+name: Vérifier et publier
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Une seule publication à la fois ; une nouvelle annule celle en cours plutôt
+# que de courir contre elle.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  verifier:
+    name: Types, lint et tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+      # La CSP stricte et le service worker ne se vérifient que sur le résultat
+      # du build : une erreur de configuration ne se voit pas dans les tests.
+      - name: Contrôler l'artefact
+        run: |
+          set -e
+          test -f dist/index.html
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          grep -q "default-src 'self'" dist/index.html
+          if grep -q "unsafe-inline" dist/index.html; then
+            echo "CSP de développement livrée en production"; exit 1
+          fi
+          if grep -q "__PRECACHE__\|__CACHE_NAME__" dist/sw.js; then
+            echo "marqueur non remplacé dans sw.js"; exit 1
+          fi
+          echo "artefact conforme"
+
+      - name: Préparer la publication
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  publier:
+    name: GitHub Pages
+    needs: verifier
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - id: deploiement
+        uses: actions/deploy-pages@v5

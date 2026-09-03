@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  DEFAULT_PREFERENCES,
-  fitBoundsToScreens,
-  mergePreferences,
-  MIN_WINDOW
-} from '../src/shared/preferences'
+import { DEFAULT_PREFERENCES, mergePreferences } from '../src/core/preferences'
 
 describe('mergePreferences', () => {
   it('renvoie les défauts pour un contenu absent ou aberrant', () => {
@@ -41,73 +36,8 @@ describe('mergePreferences', () => {
     )
   })
 
-  it('impose une taille de fenêtre minimale', () => {
-    const merged = mergePreferences({ window: { width: 100, height: 50, x: 10, y: 20 } })
-    expect(merged.window).toMatchObject({ width: MIN_WINDOW.width, height: MIN_WINDOW.height })
-  })
-
-  it('rejette une géométrie non numérique', () => {
-    expect(mergePreferences({ window: { width: 'grand' } }).window).toBeNull()
-  })
-
-  it('ignore un dossier d’export vide', () => {
-    expect(mergePreferences({ lastExportDirectory: '' }).lastExportDirectory).toBeNull()
-  })
-})
-
-describe('fitBoundsToScreens', () => {
-  const screen = { x: 0, y: 0, width: 1920, height: 1080 }
-
-  it('conserve une position visible', () => {
-    const result = fitBoundsToScreens(
-      { width: 1200, height: 800, x: 100, y: 80, maximized: false },
-      [screen]
-    )
-    expect(result).toEqual({ width: 1200, height: 800, x: 100, y: 80 })
-  })
-
-  it('recentre une fenêtre restée sur un écran débranché', () => {
-    const result = fitBoundsToScreens(
-      { width: 1200, height: 800, x: 3000, y: 400, maximized: false },
-      [screen]
-    )
-    expect(result.x).toBe(360)
-    expect(result.y).toBe(140)
-  })
-
-  it('recentre aussi une fenêtre aux coordonnées négatives', () => {
-    const result = fitBoundsToScreens(
-      { width: 1200, height: 800, x: -2000, y: -900, maximized: false },
-      [screen]
-    )
-    expect(result.x).toBeGreaterThanOrEqual(0)
-    expect(result.y).toBeGreaterThanOrEqual(0)
-  })
-
-  it('accepte un second écran à gauche', () => {
-    const left = { x: -1920, y: 0, width: 1920, height: 1080 }
-    const result = fitBoundsToScreens(
-      { width: 1000, height: 700, x: -1500, y: 100, maximized: false },
-      [screen, left]
-    )
-    expect(result).toMatchObject({ x: -1500, y: 100 })
-  })
-
-  it('réduit une fenêtre plus grande que l’écran', () => {
-    const small = { x: 0, y: 0, width: 1024, height: 768 }
-    const result = fitBoundsToScreens(
-      { width: 2000, height: 1400, x: 5000, y: 5000, maximized: false },
-      [small]
-    )
-    expect(result.width).toBe(1024)
-    expect(result.height).toBe(768)
-  })
-
-  it('omet la position quand elle n’a jamais été enregistrée', () => {
-    const result = fitBoundsToScreens(
-      { width: 1200, height: 800, x: null, y: null, maximized: false },
-      [screen]
-    )
-    expect(result).toEqual({ width: 1200, height: 800 })
+  it('conserve la préférence de restauration de session', () => {
+    expect(mergePreferences({ restoreSession: false }).restoreSession).toBe(false)
+    expect(mergePreferences({ restoreSession: 'oui' }).restoreSession).toBe(true)
   })
 })

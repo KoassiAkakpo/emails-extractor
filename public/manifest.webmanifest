@@ -1,0 +1,16 @@
+{
+  "name": "Extracteur d'emails",
+  "short_name": "Emails",
+  "description": "Extrait des couples nom / email depuis du texte ou des fichiers, et les exporte en CSV, Excel ou vCard. Tout se passe dans le navigateur.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f4f1",
+  "theme_color": "#1f6f5c",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

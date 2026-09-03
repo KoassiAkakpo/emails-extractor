@@ -1,19 +1,19 @@
 # Emails Extractor
 
-Application de bureau (macOS + Windows) qui extrait des couples **nom / email** depuis du
-texte collé, puis les copie ou les exporte. Fonctionne **entièrement hors ligne** : aucune
-donnée n'est envoyée sur le réseau.
+Application **web** qui extrait des couples **nom / email** depuis du texte collé ou des
+fichiers déposés, puis les copie ou les exporte. Tout est calculé dans le navigateur :
+il n'y a pas de serveur, et **aucune donnée ne quitte l'appareil**.
 
 Le périmètre fonctionnel est décrit dans [FEATURE.md](FEATURE.md), les règles de
 développement dans [CLAUDE.md](CLAUDE.md).
 
-## État : jalons 1, 2 et 3 terminés
+## Fonctionnalités
 
 **Extraction** — texte collé, extraction automatique à la frappe, dédoublonnage avec
 compteur, tri par nom, adresse, domaine ou état.
 
-**Import** — glisser-déposer ou menu Fichier : `.txt`, `.csv`, `.tsv`, `.eml`, `.msg`,
-`.html`, `.vcf`. Lot de plusieurs fichiers, colonne indiquant le fichier d'origine,
+**Import** — glisser-déposer ou sélecteur de fichiers : `.txt`, `.csv`, `.tsv`, `.eml`,
+`.msg`, `.html`, `.vcf`. Lot de plusieurs fichiers, colonne indiquant le fichier d'origine,
 dédoublonnage global, décodage des noms accentués des en-têtes d'email, récupération des
 adresses d'un collage HTML depuis Outlook ou Gmail.
 
@@ -25,143 +25,83 @@ courantes corrigeables en un clic, adresses de fonction (`contact@`) signalées,
 cellule au double-clic, suppression d'une ligne, sélection pour n'exporter qu'une partie.
 Le tableau reste fluide à plusieurs dizaines de milliers de lignes (affichage virtualisé).
 
-**Sortie** — export CSV (BOM UTF-8 et point-virgule pour Excel FR), Excel `.xlsx`, vCard
-`.vcf`, et copie dans le presse-papiers (adresses seules, tableau TSV, CSV).
+**Sortie** — export CSV (BOM UTF-8, CRLF et point-virgule pour Excel FR), Excel `.xlsx`,
+vCard `.vcf`, et copie dans le presse-papiers (adresses seules, tableau TSV, CSV).
 
-**Confort** — menus natifs et raccourcis (`Cmd/Ctrl+E` extraire, `+S` exporter, `+Shift+S`
-exporter sous, `+O` ouvrir, `+F` rechercher, `+Shift+C` copier les adresses, `Cmd+,`
-préférences), thème clair/sombre/automatique, préférences et géométrie de fenêtre
-mémorisées, historique des 20 dernières extractions rechargeable, restauration du travail
-en cours après un redémarrage.
+**Confort** — menu de la page et raccourcis (`Cmd/Ctrl+E` extraire, `+S` exporter,
+`+Maj+S` exporter sous, `+O` ouvrir, `+F` rechercher, `+Maj+C` copier les adresses,
+`Cmd/Ctrl+,` préférences), thème clair/sombre/automatique, préférences mémorisées,
+historique des 20 dernières extractions rechargeable, restauration du travail en cours.
 
-Tout est stocké localement, dans le dossier de données de l'application
-(menu **Aide > Ouvrir le dossier des données**). Aucune connexion réseau n'est établie.
+**Hors ligne et installable** — un service worker met l'application en cache : après la
+première visite elle démarre sans réseau. Les navigateurs Chromium proposent de
+l'installer comme une application (entrée **Menu > Installer l'application**).
+
+## Où sont stockées les données
+
+Rien n'est envoyé. Tout reste dans le stockage de ce navigateur, sur cet appareil :
+
+| Donnée                                   | Stockage       | Pourquoi                                      |
+| ---------------------------------------- | -------------- | --------------------------------------------- |
+| préférences (thème, séparateur, options) | `localStorage` | minuscules, et lues avant le premier rendu    |
+| historique des extractions               | IndexedDB      | jusqu'à plusieurs Mo, hors quota localStorage |
+| session en cours (texte + contacts)      | IndexedDB      | idem                                          |
+
+L'historique et la session contiennent des adresses email. **Préférences > Effacer les
+données de ce navigateur** supprime les trois d'un coup ; décocher « Restaurer le travail
+en cours » empêche l'enregistrement de la session.
 
 ## Développement
 
 ```bash
 npm install
-npm run dev          # application en mode développement (HMR)
+npm run dev          # serveur de développement Vite, HMR
 npm test             # tests de la logique d'extraction
 npm run typecheck
 npm run lint
+npm run build        # → dist/
+npm run preview      # sert dist/ comme en production
 ```
 
-> Si votre shell définit `ELECTRON_RUN_AS_NODE`, le binaire Electron démarre en simple Node
-> et aucune fenêtre n'apparaît. Lancez alors `env -u ELECTRON_RUN_AS_NODE npm run dev`.
+Avant de déclarer une tâche terminée : `npm run typecheck && npm run lint && npm test`.
 
-## Construire les installeurs
+## Compatibilité des navigateurs
 
-```bash
-npm run dist:mac     # release/Emails Extractor-0.1.0-{arm64,x64}.dmg
-npm run dist:win     # release/*.exe (installeur NSIS + version portable)
-```
+L'application fonctionne partout, mais l'enregistrement de fichiers emprunte deux chemins
+selon ce que le navigateur expose :
 
-La construction croisée des cibles Windows depuis macOS fonctionne (aucune installation de
-wine nécessaire avec electron-builder 26), mais `makensis` expire parfois au bout de
-4 minutes : dans ce cas, relancer la commande. Pour des livraisons régulières, préférer un
-runner CI Windows.
+| Navigateur          | Enregistrement d'un export                               | Installation |
+| ------------------- | -------------------------------------------------------- | ------------ |
+| Chrome, Edge, Opera | vrai sélecteur d'emplacement (File System Access API)    | oui          |
+| Firefox, Safari     | téléchargement direct dans le dossier de téléchargements | non          |
 
-## Signature (optionnelle)
+Le contenu du fichier est identique dans les deux cas. Seul le premier chemin sait
+distinguer un abandon volontaire d'une erreur d'écriture.
 
-Les commandes ci-dessus produisent des binaires **non signés** et n'exigent aucun
-certificat. Pour une version signée :
+## Déploiement
 
-**macOS** — nécessite un compte Apple Developer et un certificat « Developer ID
-Application ».
+`.github/workflows/pages.yml` vérifie (types, lint, tests, build, conformité de
+l'artefact) à chaque push et pull request, puis publie `dist/` sur **GitHub Pages** pour
+les pushes sur `main`.
 
-```bash
-export APPLE_IDENTITY="Developer ID Application: Votre Nom (TEAMID)"
-export APPLE_ID="votre@compte.apple"
-export APPLE_APP_SPECIFIC_PASSWORD="mot-de-passe-application"
-export APPLE_TEAM_ID="TEAMID"
-npm run dist:mac:signed
-```
+Le build utilise des chemins **relatifs** (`base: './'`), donc l'artefact fonctionne tel
+quel à la racine d'un domaine, dans un sous-dossier, ou servi depuis n'importe quel
+hébergement statique. Pour publier ailleurs, il suffit de copier le contenu de `dist/`.
 
-**Windows** — nécessite un certificat de signature de code.
-
-```bash
-export CSC_LINK=/chemin/vers/certificat.pfx
-export CSC_KEY_PASSWORD="mot de passe"
-npm run dist:win:signed
-```
-
-Le hardened runtime et les entitlements (`build/entitlements.mac.plist`) sont déjà
-configurés ; ils ne s'appliquent que lorsqu'une identité est fournie.
-
-## Publication automatique (CI)
-
-`.github/workflows/release.yml` construit les quatre artefacts sur des runners GitHub :
-macOS pour les DMG, Windows pour les `.exe`. Chaque cible est donc construite nativement,
-ce qui évite la construction croisée et les expirations de `makensis`.
-
-| Événement                                | Ce qui tourne                                                        |
-| ---------------------------------------- | -------------------------------------------------------------------- |
-| push sur `main`, pull request            | vérification seule : types, lint, tests, sur Linux et Windows        |
-| tag `vX.Y.Z`                             | vérification, les quatre artefacts, puis un **brouillon** de release |
-| exécution manuelle (`workflow_dispatch`) | vérification et artefacts, sans release                              |
-
-```bash
-npm version patch          # ou minor / major : met à jour package.json et pose le tag
-git push origin main --follow-tags
-```
-
-Le tag doit correspondre au champ `version` de `package.json` : sinon le workflow échoue
-avant de construire, plutôt que de publier des fichiers mal étiquetés. La release est créée
-en **brouillon** — fichiers, notes et empreintes `SHA256SUMS.txt` prêts, la publication
-restant une décision manuelle.
-
-### Secrets de signature
-
-Sans aucun secret, le workflow reste vert et produit des binaires **non signés** : le dépôt
-doit rester construisible par quiconque, y compris depuis un fork, qui n'a accès à aucun
-secret. Renseigner ces secrets dans **Settings > Secrets and variables > Actions** active la
-signature, la notarisation, et leur contrôle :
-
-| Secret                        | Contenu                                          |
-| ----------------------------- | ------------------------------------------------ |
-| `APPLE_IDENTITY`              | `Developer ID Application: Nom (TEAMID)`         |
-| `MAC_CSC_LINK`                | certificat `.p12` encodé en base64               |
-| `MAC_CSC_KEY_PASSWORD`        | mot de passe du `.p12`                           |
-| `APPLE_ID`                    | compte Apple Developer                           |
-| `APPLE_APP_SPECIFIC_PASSWORD` | mot de passe d'application, pour la notarisation |
-| `APPLE_TEAM_ID`               | identifiant d'équipe                             |
-| `WIN_CSC_LINK`                | certificat `.pfx` encodé en base64               |
-| `WIN_CSC_KEY_PASSWORD`        | mot de passe du `.pfx`                           |
-
-```bash
-base64 -i certificat.p12 | pbcopy   # contenu à coller dans MAC_CSC_LINK
-```
-
-Les deux plateformes sont indépendantes : les secrets Apple seuls signent et notarisent les
-DMG en laissant les `.exe` non signés, et inversement.
-
-Après construction, le workflow contrôle ce qu'il a produit — `codesign --verify --deep
---strict` puis `xcrun stapler validate` sur macOS, `Get-AuthenticodeSignature` sur
-Windows — et échoue si une signature manque alors qu'un certificat avait été fourni. Sans
-ce contrôle, une release non signée pourrait sortir sans que rien ne l'indique.
+Pour activer Pages la première fois : **Settings > Pages > Source : GitHub Actions**.
 
 ## Icône
 
-`build/icon.png` (1024×1024) est la source unique : electron-builder en dérive le `.icns`
-et le `.ico`. Pour la regénérer après modification du dessin :
+`public/icon.svg` est la source unique de l'identité visuelle ; `public/icon-512.png` en
+est la version rastérisée, utilisée par le manifeste PWA et par iOS, qui n'acceptent pas
+toujours le SVG. Pour la regénérer après modification du dessin, n'importe quel
+rastériseur SVG convient — par exemple, sur macOS :
 
 ```bash
-npm run icon
+qlmanage -t -s 512 -o . public/icon.svg && mv icon.svg.png public/icon-512.png
 ```
 
-C'est une icône de travail, alignée sur la palette de l'application — remplacez `icon.png`
-par votre propre visuel si vous en avez un.
+## Prototype d'origine
 
-## Installer une version non signée
-
-Les binaires publiés sans certificat ne sont ni signés ni notarisés. Au premier lancement :
-
-- **macOS** — Gatekeeper bloque l'ouverture. Clic droit sur l'application > **Ouvrir**, ou
-  Réglages Système > Confidentialité et sécurité > **Ouvrir quand même**.
-- **Windows** — SmartScreen affiche « Éditeur inconnu ». **Informations complémentaires** >
-  **Exécuter quand même**.
-
-Ces avertissements disparaissent dès que les secrets de signature sont configurés
-(voir « Publication automatique (CI) ») : les DMG sont alors notarisés par Apple et les
-.exe signés en Authenticode.
+`email-extractor.html` est la page unique autonome dont ce projet est issu. Elle est
+conservée comme référence de design et de logique d'extraction, et n'est pas construite.

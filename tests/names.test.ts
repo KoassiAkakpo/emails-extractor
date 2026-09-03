@@ -4,7 +4,7 @@ import {
   needsCaseNormalization,
   normalizeNameCase,
   splitName
-} from '../src/renderer/core/names'
+} from '../src/core/names'
 
 describe('splitName', () => {
   it('sépare « Prénom Nom »', () => {

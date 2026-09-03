@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { parseCsv, detectDelimiter, parseDelimited } from '../src/renderer/core/parsers/csv'
-import { parseEml } from '../src/renderer/core/parsers/eml'
-import { parseHtml } from '../src/renderer/core/parsers/html'
-import { extractStrings, parseMsg } from '../src/renderer/core/parsers/msg'
-import { parseVcf } from '../src/renderer/core/parsers/vcf'
-import { decodeEncodedWords, decodeQuotedPrintable } from '../src/renderer/core/parsers/mime'
-import { extensionOf, isSupported, parseFile } from '../src/renderer/core/parsers'
+import { parseCsv, detectDelimiter, parseDelimited } from '../src/core/parsers/csv'
+import { parseEml } from '../src/core/parsers/eml'
+import { parseHtml } from '../src/core/parsers/html'
+import { extractStrings, parseMsg } from '../src/core/parsers/msg'
+import { parseVcf } from '../src/core/parsers/vcf'
+import { decodeEncodedWords, decodeQuotedPrintable } from '../src/core/parsers/mime'
+import { extensionOf, isSupported, parseFile } from '../src/core/parsers'
 
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
 

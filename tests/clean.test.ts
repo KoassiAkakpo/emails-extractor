@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanName } from '../src/renderer/core/clean'
+import { cleanName } from '../src/core/clean'
 
 describe('cleanName', () => {
   it('retire les préfixes d’en-tête FR et EN', () => {

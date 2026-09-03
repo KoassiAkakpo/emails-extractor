@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { extractContacts } from '../src/renderer/core/extract'
-import { EXAMPLE } from '../src/renderer/core/example'
+import { extractContacts } from '../src/core/extract'
+import { EXAMPLE } from '../src/core/example'
 
 describe('extractContacts — paires « Nom <email> »', () => {
   it('extrait une paire simple', () => {

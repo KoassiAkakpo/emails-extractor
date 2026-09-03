@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { resetIds } from '../src/renderer/core/annotate'
-import { store } from '../src/renderer/state'
+import { resetIds } from '../src/core/annotate'
+import { store } from '../src/state'
 
 beforeEach(() => {
   store.clearAll()

@@ -1,5 +1,4 @@
-out/
-release/
+dist/
 node_modules/
 email-extractor.html
 package-lock.json

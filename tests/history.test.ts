@@ -6,7 +6,7 @@ import {
   readHistory,
   removeHistoryEntry,
   type HistoryEntry
-} from '../src/shared/history'
+} from '../src/core/history'
 
 const entry = (id: string, count = 2) => ({
   id,

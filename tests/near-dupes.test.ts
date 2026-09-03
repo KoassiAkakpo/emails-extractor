@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { annotateAll, resetIds } from '../src/renderer/core/annotate'
-import { aliasKey, findNearDuplicates } from '../src/renderer/core/near-dupes'
+import { annotateAll, resetIds } from '../src/core/annotate'
+import { aliasKey, findNearDuplicates } from '../src/core/near-dupes'
 
 beforeEach(() => resetIds())
 

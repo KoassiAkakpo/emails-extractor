@@ -3,9 +3,13 @@
 Spécification fonctionnelle. Ce fichier est la **source de vérité du périmètre** : ce qui
 n'y figure pas n'est pas à implémenter sans validation.
 
-- **Cible** : macOS (Apple Silicon + Intel) et Windows 10/11 x64
-- **Contrainte transversale** : 100 % hors ligne, aucune donnée sortante
+- **Cible** : application web, navigateurs de bureau récents (Chrome, Edge, Firefox, Safari)
+- **Contrainte transversale** : tout est calculé dans le navigateur, aucune donnée sortante
 - **Langue de l'interface** : français
+
+> **Historique.** Ce document a d'abord décrit une application de bureau Electron. Le projet
+> est revenu au web ; les sections ci-dessous ont été mises à jour, et le §8 récapitule ce
+> que ce retour a coûté et ce qu'il a apporté.
 
 ---
 
@@ -32,15 +36,17 @@ identiques ou meilleurs :
 ## 1. Export de fichiers réels _(priorité 1)_
 
 Le prototype ne sait que copier dans le presse-papiers. L'app doit écrire de vrais
-fichiers via un dialogue natif.
+fichiers, par un sélecteur d'emplacement quand le navigateur en expose un, par un
+téléchargement sinon.
 
 ### 1.1 CSV
 
-- Dialogue `dialog.showSaveDialog` avec nom par défaut `contacts-AAAA-MM-JJ.csv`.
+- Nom par défaut `contacts-AAAA-MM-JJ.csv`, proposé au sélecteur d'enregistrement.
 - **UTF-8 avec BOM** (`﻿`) : sans lui, Excel FR casse les accents.
-- Séparateur : `;` par défaut sur Windows et pour Excel FR, `,` optionnel — choix
-  mémorisé dans les préférences.
-- Fin de ligne selon la plateforme (`os.EOL`).
+- Séparateur : `;` par défaut pour Excel FR, `,` optionnel — choix mémorisé dans les
+  préférences.
+- Fin de ligne **CRLF**, toujours : c'est ce que demandent la RFC 4180 et Excel, et macOS
+  le lit sans difficulté. Le navigateur n'expose aucun équivalent d'`os.EOL`.
 - Échappement RFC 4180 : guillemets doublés, champ entre guillemets s'il contient
   séparateur, guillemet ou saut de ligne.
 - Colonnes : `Nom complet`, `Prénom`, `Nom`, `Email`, `Domaine`, `Valide`.
@@ -66,13 +72,23 @@ fichiers via un dialogue natif.
   `À:` d'un client mail. C'est l'usage le plus fréquent, à mettre en avant.
 - Copier la sélection courante si des lignes sont cochées, sinon tout.
 
+### 1.5 Deux chemins d'enregistrement
+
+| Navigateur          | Chemin                                                | Abandon détectable |
+| ------------------- | ----------------------------------------------------- | ------------------ |
+| Chrome, Edge, Opera | File System Access API : vrai sélecteur d'emplacement | oui                |
+| Firefox, Safari     | téléchargement dans le dossier par défaut             | non                |
+
+Le contenu du fichier est identique dans les deux cas. Le chemin choisi n'est jamais
+révélé à l'application, ce qui supprime aussi la mémorisation du dernier dossier d'export.
+
 **Critères d'acceptation**
 
 - Un CSV exporté s'ouvre dans Excel FR avec accents corrects et colonnes séparées, sans
   manipulation.
 - Un `.vcf` de 70 contacts s'importe sans erreur dans Contacts et dans Outlook.
-- L'export échoue proprement (toast d'erreur explicite) si le fichier est verrouillé ou le
-  dossier non inscriptible.
+- L'export échoue proprement (toast d'erreur explicite) quand l'écriture est refusée, et
+  ne dit rien quand l'utilisateur a simplement fermé le sélecteur.
 
 ---
 
@@ -94,11 +110,13 @@ fichiers via un dialogue natif.
 - **Dépôt multiple** : plusieurs fichiers en une fois, extraction cumulée, dédoublonnage
   global entre fichiers.
 - Colonne `Source` indiquant le fichier d'origine de chaque contact (affichable/masquable).
-- Menu `Fichier > Ouvrir…` équivalent au dépôt.
+- Entrée de menu « Ouvrir des fichiers… » équivalente au dépôt.
 - Coller depuis Outlook / Gmail : gérer le presse-papiers HTML autant que le texte brut
   (un copier d'en-tête Outlook arrive souvent en HTML).
 - Barre de progression au-delà de ~5 fichiers ou ~5 Mo de texte ; l'UI ne doit jamais
-  geler (parsing dans le process main ou par lots).
+  geler (analyse par lots, en rendant la main entre chaque fichier).
+- Un fichier de plus de 64 Mo est refusé nommément plutôt que d'épuiser la mémoire de
+  l'onglet.
 
 **Critères d'acceptation**
 
@@ -157,119 +175,120 @@ fichiers via un dialogue natif.
 
 ---
 
-## 4. Confort natif : menus, raccourcis, persistance, thème _(priorité 2)_
+## 4. Confort : menu, raccourcis, persistance, thème _(priorité 2)_
 
-### 4.1 Menus natifs
+### 4.1 Menu de l'application
 
-- **macOS** : menu applicatif complet (À propos, Préférences `Cmd+,`, Services, Masquer,
-  Quitter), Fichier, Édition, Affichage, Fenêtre, Aide.
-- **Windows** : Fichier (Ouvrir, Exporter, Quitter), Édition, Affichage, Aide.
-- Entrées cohérentes avec l'UI : tout ce qui est dans un menu existe comme bouton, et
-  inversement.
+- Un menu déroulant unique, atteignable depuis l'en-tête, portant toutes les commandes :
+  ouvrir, extraire, exemple, effacer, les trois exports, les trois copies, la recherche,
+  l'historique, les préférences, l'installation et « À propos ».
+- Rien n'y figure que le navigateur assure déjà lui-même (annuler, copier/coller, zoom,
+  plein écran, rechargement) : ces commandes restent celles du navigateur.
+- Entrées cohérentes avec l'UI : tout ce qui est dans le menu existe comme bouton ou
+  panneau, et inversement. Le menu et les raccourcis viennent de la même liste de
+  commandes, ils ne peuvent pas diverger.
 
 ### 4.2 Raccourcis
 
-| Action                    | macOS           | Windows          |
-| ------------------------- | --------------- | ---------------- |
-| Extraire                  | `Cmd+E`         | `Ctrl+E`         |
-| Exporter (dernier format) | `Cmd+S`         | `Ctrl+S`         |
-| Exporter sous…            | `Cmd+Shift+S`   | `Ctrl+Shift+S`   |
-| Copier les emails seuls   | `Cmd+Shift+C`   | `Ctrl+Shift+C`   |
-| Ouvrir un fichier         | `Cmd+O`         | `Ctrl+O`         |
-| Effacer                   | `Cmd+Backspace` | `Ctrl+Del`       |
-| Recherche dans le tableau | `Cmd+F`         | `Ctrl+F`         |
-| Préférences               | `Cmd+,`         | via menu Fichier |
+| Action                    | macOS           | Windows / Linux |
+| ------------------------- | --------------- | --------------- |
+| Extraire                  | `Cmd+E`         | `Ctrl+E`        |
+| Exporter (dernier format) | `Cmd+S`         | `Ctrl+S`        |
+| Exporter sous…            | `Cmd+Shift+S`   | `Ctrl+Shift+S`  |
+| Copier les emails seuls   | `Cmd+Shift+C`   | `Ctrl+Shift+C`  |
+| Copier le tableau (TSV)   | `Cmd+Shift+T`   | `Ctrl+Shift+T`  |
+| Ouvrir un fichier         | `Cmd+O`         | `Ctrl+O`        |
+| Effacer                   | `Cmd+Backspace` | `Ctrl+Suppr`    |
+| Recherche dans le tableau | `Cmd+F`         | `Ctrl+F`        |
+| Préférences               | `Cmd+,`         | `Ctrl+,`        |
+
+`Cmd/Ctrl+O`, `+S` et `+F` sont pris par le navigateur et récupérés par
+`preventDefault` — ce qui fonctionne dans Chrome, Edge et Firefox. `Cmd+,` reste capté
+par Safari et Firefox. **Aucune commande n'est donc accessible par le seul clavier** :
+chacune a son entrée de menu.
 
 ### 4.3 Persistance
 
-- Fichier JSON dans `userData` : position et taille de fenêtre, thème, options
-  (dédoublonnage, extraction auto, séparateur CSV, colonnes exportées), dernier dossier
-  d'export.
-- **Historique** des 20 dernières extractions : date, nombre de contacts, source.
-  Rechargeable en un clic. Suppression individuelle et « vider l'historique »
+- **Préférences** dans `localStorage` : thème, options (dédoublonnage, extraction auto,
+  séparateur CSV, colonnes exportées), restauration de session. Minuscules, et lues avant
+  le premier rendu — c'est ce qui évite un clignotement de thème au chargement.
+- **Historique** des 20 dernières extractions dans IndexedDB : date, nombre de contacts,
+  source. Rechargeable en un clic. Suppression individuelle et « vider l'historique »
   (obligatoire : ce sont des données personnelles).
-- Restauration de la session en cours après un redémarrage inattendu (texte source +
-  résultat), désactivable dans les préférences.
+- **Session en cours** dans IndexedDB (texte source + résultat), restaurée au
+  rechargement, désactivable dans les préférences. Écriture différée, plus une écriture
+  forcée sur `pagehide` : fermer l'onglet juste après une frappe ne doit pas perdre le
+  travail.
+- **Effacement complet** : un bouton des préférences supprime préférences, historique et
+  session d'un coup. C'est le pendant obligatoire du stockage d'adresses email.
+- Tout accès au stockage peut échouer (navigation privée, données de site bloquées) :
+  l'application reste alors pleinement utilisable, sans persistance.
 
-### 4.4 Thème et accessibilité
+### 4.4 Hors ligne et installation
 
-- Bascule **Système / Clair / Sombre** explicite, en plus du `prefers-color-scheme` actuel
-  (`nativeTheme.themeSource` côté main pour rester cohérent avec l'OS).
+- Un service worker met en cache la page, le CSS, le bundle et les icônes : après la
+  première visite, l'application démarre sans réseau.
+- Un manifeste la rend installable : les navigateurs Chromium proposent alors une fenêtre
+  autonome, avec icône, comme une application de bureau.
+- Le nom du cache dérive du contenu construit : un déploiement qui change quelque chose
+  périme l'ancien cache d'un bloc, sans mélange de versions.
+
+### 4.5 Thème et accessibilité
+
+- Bascule **Système / Clair / Sombre** explicite, en plus du `prefers-color-scheme`
+  (attribut `[data-theme]` sur la racine, et `color-scheme` pour que les contrôles
+  dessinés par le navigateur suivent).
 - Navigation clavier complète, focus visible conservé, libellés ARIA sur les contrôles
-  icônes, `prefers-reduced-motion` respecté.
-- Zoom de l'interface `Cmd/Ctrl + +/-/0`.
+  icônes, `prefers-reduced-motion` respecté. Le menu est navigable aux flèches.
+- Le zoom est celui du navigateur.
 
 **Critères d'acceptation**
 
-- Fermer et relancer l'app restitue la fenêtre à sa taille/position et le thème choisi.
-- Toutes les actions principales sont atteignables au clavier seul.
-- Sur macOS, fermer la fenêtre ne quitte pas l'app ; sur Windows, si.
+- Recharger la page restitue le thème choisi, les options et le travail en cours.
+- Toutes les commandes sont atteignables au clavier ou par le menu.
+- Couper le réseau et recharger : l'application démarre et extrait normalement.
+- Effacer les données locales laisse l'application dans l'état d'une première visite.
 
 ---
 
-## 5. Hors périmètre v1 (explicitement exclu)
+## 5. Hors périmètre (explicitement exclu)
 
 - Toute connexion réseau : vérification MX/SMTP, enrichissement, API de validation.
-- Auto-update (dépend de la signature/notarisation — voir jalon 3).
+- Tout backend : aucun serveur, aucune base de données distante, aucun compte.
 - Connexion directe à un compte Gmail / Outlook / IMAP.
 - Envoi d'emails, publipostage.
-- Linux (`.AppImage`/`.deb`) : faisable plus tard, non testé en v1.
-- Multi-langue de l'interface (structure prête, une seule langue livrée).
 - Synchronisation ou stockage cloud de l'historique.
+- Multi-langue de l'interface (structure prête, une seule langue livrée).
+- Applications de bureau empaquetées (DMG, NSIS) : le sujet a été traité puis abandonné,
+  voir §8.
+- Mise en page spécifique aux petits écrans : la feuille de style a des surcharges
+  responsives, mais l'usage cible reste un écran de bureau.
 
 ---
 
-## 6. Jalons de livraison
+## 6. État de livraison
 
-**Jalon 1 — Portage (l'app existe) — TERMINÉ**
-Squelette electron-vite + TypeScript, logique du prototype migrée dans
-`renderer/core/` avec sa suite de tests, UI et CSS repris à l'identique, fenêtre
-sécurisée (`contextIsolation`, `sandbox`), menus de base, packaging `dist:mac` et
-`dist:win` non signés qui s'installent et se lancent sur les deux OS.
-_Fin de jalon = un DMG et un .exe testés à la main._
+**Extraction, import, validation, manipulation — TERMINÉ**
+Sections 0, 1, 2 et 3 : logique migrée du prototype dans `src/core/` avec sa suite de
+tests, exports fichiers réels, parsers `.eml`/`.msg`/`.html`/`.csv`/`.vcf`, validation
+hors ligne, filtres, édition inline, tableau virtualisé.
 
-**Jalon 2 — Valeur métier — TERMINÉ**
-Sections 1 (exports fichiers), 2 (drag & drop et parsers) et 3 (validation, filtres,
-édition, virtualisation). C'est le jalon qui rend l'app réellement supérieure au HTML
-d'origine.
+**Confort — TERMINÉ**
+Section 4 : menu de la page, raccourcis, préférences, historique, session, thème manuel,
+service worker et manifeste d'installation.
 
-**Jalon 3 — Finition et distribution — TERMINÉ (hors signature réelle)**
-Section 4 (persistance, historique, thème manuel, raccourcis complets), icônes et
-identité visuelle, puis signature : notarisation Apple (`notarytool`, entitlements,
-`APPLE_ID`/`APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID`) et Authenticode Windows
-(`CSC_LINK`/`CSC_KEY_PASSWORD`). L'auto-update ne devient envisageable qu'après ce
-jalon.
+**Distribution — TERMINÉ**
+Publication automatique sur GitHub Pages à chaque push sur `main`, après vérification des
+types, du lint, des tests et de la conformité de l'artefact construit (CSP stricte,
+marqueurs du service worker substitués).
 
 ---
 
-## 6 ter. État du jalon 3
-
-- **Persistance** : `preferences.json` dans le dossier de données de l'application
-  (écriture différée, fichier temporaire puis renommage, validation champ par champ à la
-  relecture). Contient préférences, géométrie de fenêtre, historique et session.
-- **Historique** : 20 entrées, rechargeables en un clic. Une extraction de plus de
-  5 000 contacts est conservée comme trace mais marquée non rechargeable, plutôt que de
-  faire grossir le fichier de préférences indéfiniment.
-- **Thème** : `nativeTheme.themeSource` piloté depuis le menu Affichage > Apparence et
-  depuis les préférences ; le CSS existant suit sans modification.
-- **Icône** : `build/icon.png` généré par `npm run icon` (Electron rastérise un SVG),
-  electron-builder en dérive `.icns` et `.ico`.
-- **Signature** : entièrement configurée mais **non exécutée** — elle exige un compte Apple
-  Developer et un certificat Windows dont je ne dispose pas. Les commandes et variables
-  d'environnement sont documentées dans `README.md`.
-- **Auto-update** : toujours hors périmètre. Il ne devient envisageable qu'une fois la
-  signature et la notarisation réellement en place.
-
----
-
-## 6 bis. Écarts assumés à la fin du jalon 2
+## 7. Écarts assumés
 
 Ces points diffèrent de la lettre des sections ci-dessus ; ils sont volontaires et
 documentés plutôt que corrigés en silence.
 
-- **Séparateur CSV et colonnes : choisis à chaque export, pas mémorisés.** Le §1.1 prévoit
-  un choix « mémorisé dans les préférences » ; la persistance est un sujet du jalon 3 (§4.3).
-  Le panneau d'export propose le point-virgule par défaut, adapté à Excel FR.
 - **`.msg` : extraction « au mieux ».** Aucun parseur CFB n'est embarqué ; les propriétés
   UTF-16 et ASCII du conteneur sont relevées et les adresses en sont extraites. Les adresses
   sont fiables, l'appariement nom/adresse est le plus souvent perdu (les deux vivent dans
@@ -281,19 +300,36 @@ documentés plutôt que corrigés en silence.
 - **Validation de domaine strictement hors ligne.** Liste de TLD embarquée + distance de
   Damerau-Levenshtein 1 sur une liste de domaines grand public. Un domaine institutionnel
   inconnu est donc marqué « extension ? » plutôt que corrigé.
-- **Le dialogue d'enregistrement natif n'est pas couvert par les tests automatisés.** Tout ce
-  qui l'entoure l'est (sérialisation, BOM, fins de ligne, écriture disque réelle) ; le clic
-  dans le dialogue système reste une vérification manuelle.
+- **Le sélecteur d'enregistrement n'est pas couvert par les tests automatisés.** Tout ce
+  qui l'entoure l'est (sérialisation, BOM, fins de ligne, octets produits) ; le clic dans
+  le sélecteur du navigateur reste une vérification manuelle, comme l'était le dialogue
+  natif avant lui.
+- **L'installation dépend du navigateur.** Chromium l'annonce par `beforeinstallprompt` et
+  l'entrée de menu apparaît ; Safari et Firefox n'exposent rien, l'entrée reste masquée
+  plutôt que de mener à une impasse.
 
 ---
 
-## 7. Notes de distribution non signée (jalon 1–2)
+## 8. Retour du bureau au web
 
-À documenter dans le README pour les testeurs :
+Le projet a été porté en application de bureau Electron (macOS + Windows), livré jusqu'à
+la signature et la notarisation, puis ramené au web. Ce que ce retour a changé :
 
-- **macOS** : premier lancement bloqué par Gatekeeper → clic droit > Ouvrir, ou
-  Réglages Système > Confidentialité et sécurité > « Ouvrir quand même ».
-- **Windows** : SmartScreen affiche « Éditeur inconnu » → Informations complémentaires >
-  Exécuter quand même.
-- Ces frictions disparaissent avec le jalon 3 ; ne pas tenter de les contourner
-  autrement.
+**Conservé sans réécriture** — toute la logique métier : extraction, nettoyage, doublons,
+quasi-doublons, validation, noms, sérialisation CSV/TSV/vCard, écriture XLSX et ZIP faite
+à la main, parsers de fichiers, tableau virtualisé, magasin d'état, CSS et thème. C'est le
+bénéfice direct de la règle qui interdit à `core/` de dépendre de la plateforme.
+
+**Remplacé** — dialogues natifs par le sélecteur du navigateur et la File System Access
+API, menus natifs par un menu de la page, `nativeTheme` par `[data-theme]`, fichier JSON
+dans `userData` par `localStorage` + IndexedDB, notarisation et installeurs par un service
+worker et un manifeste.
+
+**Perdu** — le chemin du fichier enregistré, la mémorisation du dernier dossier d'export,
+la géométrie de fenêtre mémorisée, le panneau « À propos » du système, l'accès exclusif à
+trois raccourcis clavier (`Cmd+O`, `+S`, `+F`, disputés au navigateur), et l'ouverture du
+dossier de données (remplacée par un bouton d'effacement).
+
+**Gagné** — rien à installer ni à signer, une URL au lieu de deux installeurs, mise à jour
+immédiate sans auto-update, et la même application sur Linux et sur mobile sans travail
+supplémentaire.

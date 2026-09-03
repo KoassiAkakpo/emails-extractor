@@ -1,137 +1,176 @@
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { addHistoryEntry } from '../src/shared/history'
-import { DEFAULT_PREFERENCES } from '../src/shared/preferences'
-import { PersistentStore, storeFilePath } from '../src/main/store'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { DEFAULT_PREFERENCES } from '../src/core/preferences'
+import { LocalStore, type SyncStorage } from '../src/local-store'
+import { memoryKv, type Kv } from '../src/platform/kv'
 
-const newPath = (): string => join(mkdtempSync(join(tmpdir(), 'store-')), 'preferences.json')
+/** `localStorage` simulé : le vrai n'existe pas hors navigateur. */
+class FakeStorage implements SyncStorage {
+  readonly entries = new Map<string, string>()
+  getItem(key: string): string | null {
+    return this.entries.get(key) ?? null
+  }
+  setItem(key: string, value: string): void {
+    this.entries.set(key, value)
+  }
+  removeItem(key: string): void {
+    this.entries.delete(key)
+  }
+}
 
-describe('PersistentStore', () => {
-  it('démarre sur les valeurs par défaut quand le fichier n’existe pas', async () => {
-    const store = new PersistentStore(newPath(), 0)
-    await store.load()
-    expect(store.preferences).toEqual(DEFAULT_PREFERENCES)
-    expect(store.history).toEqual([])
-    expect(store.session).toBeNull()
+/** Stockage qui refuse tout, comme en navigation privée ou quota atteint. */
+const hostileStorage = (): SyncStorage => ({
+  getItem() {
+    throw new DOMException('refusé')
+  },
+  setItem() {
+    throw new DOMException('refusé')
+  },
+  removeItem() {
+    throw new DOMException('refusé')
+  }
+})
+
+const entry = {
+  id: 'a',
+  date: '2026-08-18T10:00:00.000Z',
+  label: 'texte collé',
+  contacts: [{ name: 'Alice', email: 'alice@example.org' }]
+}
+
+let storage: FakeStorage
+let kv: Kv
+
+beforeEach(() => {
+  storage = new FakeStorage()
+  kv = memoryKv()
+})
+
+describe('LocalStore — préférences', () => {
+  it('démarre sur les valeurs par défaut quand rien n’est enregistré', () => {
+    expect(new LocalStore(storage, kv).preferences).toEqual(DEFAULT_PREFERENCES)
   })
 
-  it('ne bloque pas le démarrage sur un fichier corrompu', async () => {
-    const path = newPath()
-    writeFileSync(path, '{ ceci n est pas du JSON')
-    const store = new PersistentStore(path, 0)
-    await store.load()
-    expect(store.preferences).toEqual(DEFAULT_PREFERENCES)
+  it('ne bloque pas le démarrage sur une entrée corrompue', () => {
+    storage.setItem('emails-extractor:preferences', '{ ceci n est pas du JSON')
+    expect(new LocalStore(storage, kv).preferences).toEqual(DEFAULT_PREFERENCES)
   })
 
-  it('écrit puis relit les préférences', async () => {
-    const path = newPath()
-    const store = new PersistentStore(path, 0)
-    await store.load()
-    store.setPreferences({ theme: 'dark', csvSeparator: ',' })
-    await store.flush()
-
-    const reloaded = new PersistentStore(path, 0)
-    await reloaded.load()
-    expect(reloaded.preferences).toMatchObject({ theme: 'dark', csvSeparator: ',' })
+  it('écrit puis relit les préférences', () => {
+    new LocalStore(storage, kv).setPreferences({ theme: 'dark', csvSeparator: ',' })
+    expect(new LocalStore(storage, kv).preferences).toMatchObject({
+      theme: 'dark',
+      csvSeparator: ','
+    })
   })
 
-  it('valide les préférences reçues avant de les conserver', async () => {
-    const store = new PersistentStore(newPath(), 0)
-    await store.load()
-    // Un patch venu du renderer ne doit pas pouvoir écrire n'importe quoi.
+  it('valide un patch avant de le conserver', () => {
+    const store = new LocalStore(storage, kv)
     store.setPreferences({ theme: 'arc-en-ciel' } as never)
     expect(store.preferences.theme).toBe('system')
   })
 
-  it('conserve l’historique et la session', async () => {
-    const path = newPath()
-    const store = new PersistentStore(path, 0)
-    await store.load()
-    store.setHistory(
-      addHistoryEntry([], {
-        id: 'a',
-        date: '2026-08-18T10:00:00.000Z',
-        label: 'texte collé',
-        contacts: [{ name: 'Alice', email: 'alice@example.org' }]
-      })
-    )
-    store.setSession({
-      text: 'Alice <alice@example.org>',
-      contacts: [{ name: 'Alice', email: 'alice@example.org' }]
-    })
-    await store.flush()
-
-    const reloaded = new PersistentStore(path, 0)
-    await reloaded.load()
-    expect(reloaded.history[0]).toMatchObject({ id: 'a', count: 1, reloadable: true })
-    expect(reloaded.session).toEqual({
-      text: 'Alice <alice@example.org>',
-      contacts: [{ name: 'Alice', email: 'alice@example.org' }]
-    })
+  it('fonctionne sans stockage du tout', () => {
+    const store = new LocalStore(null, kv)
+    expect(store.setPreferences({ theme: 'dark' }).theme).toBe('dark')
+    expect(store.preferences.theme).toBe('dark')
   })
 
-  it('ne conserve pas la source des contacts en session', async () => {
-    const path = newPath()
-    const store = new PersistentStore(path, 0)
-    await store.load()
-    store.setSession({ text: '', contacts: [{ name: 'A', email: 'a@x.fr', source: 'liste.eml' }] })
-    await store.flush()
-    expect(store.session?.contacts[0]).toEqual({ name: 'A', email: 'a@x.fr' })
+  it('ne jette pas quand le navigateur refuse le stockage', () => {
+    const store = new LocalStore(hostileStorage(), kv)
+    expect(store.preferences).toEqual(DEFAULT_PREFERENCES)
+    expect(() => store.setPreferences({ theme: 'dark' })).not.toThrow()
+    // La préférence vaut pour la session en cours, même sans persistance.
+    expect(store.preferences.theme).toBe('dark')
+  })
+})
+
+describe('LocalStore — historique', () => {
+  it('conserve puis relit une entrée', async () => {
+    await new LocalStore(storage, kv).addHistory(entry)
+    const reloaded = await new LocalStore(storage, kv).getHistory()
+    expect(reloaded[0]).toMatchObject({ id: 'a', count: 1, reloadable: true })
+  })
+
+  it('écarte les entrées abîmées à la relecture', async () => {
+    await kv.write('history', [{ id: 'ok', date: '2026-01-01T00:00:00.000Z' }, 42, null])
+    expect(await new LocalStore(storage, kv).getHistory()).toHaveLength(1)
+  })
+
+  it('supprime une entrée et vide tout', async () => {
+    const store = new LocalStore(storage, kv)
+    await store.addHistory(entry)
+    await store.addHistory({ ...entry, id: 'b' })
+    expect(await store.removeHistory('a')).toHaveLength(1)
+    expect(await store.clearHistory()).toEqual([])
+    expect(await new LocalStore(storage, kv).getHistory()).toEqual([])
+  })
+
+  it('borne l’historique à 20 entrées', async () => {
+    const store = new LocalStore(storage, kv)
+    for (let index = 0; index < 25; index++) {
+      await store.addHistory({ ...entry, id: `e${index}` })
+    }
+    const history = await store.getHistory()
+    expect(history).toHaveLength(20)
+    expect(history[0].id).toBe('e24')
+  })
+})
+
+describe('LocalStore — session', () => {
+  const session = {
+    text: 'Alice <alice@example.org>',
+    contacts: [{ name: 'Alice', email: 'alice@example.org' }]
+  }
+
+  it('conserve puis restitue le travail en cours', async () => {
+    await new LocalStore(storage, kv).saveSession(session)
+    expect(await new LocalStore(storage, kv).getSession()).toEqual(session)
+  })
+
+  it('ne conserve pas la source des contacts', async () => {
+    const store = new LocalStore(storage, kv)
+    await store.saveSession({
+      text: 'x',
+      contacts: [{ name: 'A', email: 'a@x.fr', source: 'l.eml' }]
+    })
+    expect((await store.getSession())?.contacts[0]).toEqual({ name: 'A', email: 'a@x.fr' })
   })
 
   it('efface la session sur demande', async () => {
-    const path = newPath()
-    const store = new PersistentStore(path, 0)
-    await store.load()
-    store.setSession({ text: 'x', contacts: [] })
-    store.setSession(null)
-    await store.flush()
-    const reloaded = new PersistentStore(path, 0)
-    await reloaded.load()
-    expect(reloaded.session).toBeNull()
+    const store = new LocalStore(storage, kv)
+    await store.saveSession(session)
+    await store.saveSession(null)
+    expect(await store.getSession()).toBeNull()
   })
 
-  it('regroupe les écritures rapprochées', async () => {
-    const path = newPath()
-    const store = new PersistentStore(path, 30)
-    await store.load()
-    store.setPreferences({ theme: 'dark' })
-    store.setPreferences({ theme: 'light' })
-    store.setPreferences({ theme: 'dark' })
-    // Rien n'est encore écrit tant que le délai n'est pas écoulé.
-    expect(existsSync(path)).toBe(false)
-    await store.flush()
-    expect(JSON.parse(readFileSync(path, 'utf8')).preferences.theme).toBe('dark')
-  })
+  it('n’écrit ni ne relit rien quand la restauration est désactivée', async () => {
+    const store = new LocalStore(storage, kv)
+    await store.saveSession(session)
+    store.setPreferences({ restoreSession: false })
+    expect(await store.getSession()).toBeNull()
 
-  it('ne laisse pas de fichier temporaire derrière lui', async () => {
-    const path = newPath()
-    const store = new PersistentStore(path, 0)
-    await store.load()
-    store.setPreferences({ theme: 'dark' })
-    await store.flush()
-    expect(existsSync(`${path}.tmp`)).toBe(false)
+    // La préférence coupe aussi l'écriture : rien ne s'accumule en silence.
+    await store.saveSession({ text: 'écrit alors que c’était interdit', contacts: [] })
+    store.setPreferences({ restoreSession: true })
+    expect(await store.getSession()).toEqual(session)
   })
+})
 
-  it('ne jette pas quand le dossier est inaccessible', async () => {
-    // Un fichier ordinaire tient lieu de dossier parent : l'écriture échoue sur
-    // les trois plateformes, sans dépendre d'un chemin système particulier.
-    const obstacle = newPath()
-    writeFileSync(obstacle, 'pas un dossier')
-    const store = new PersistentStore(join(obstacle, 'preferences.json'), 0)
-    await store.load()
+describe('LocalStore — effacement complet', () => {
+  it('efface préférences, historique et session', async () => {
+    const store = new LocalStore(storage, kv)
     store.setPreferences({ theme: 'dark' })
-    await expect(store.flush()).resolves.toBeUndefined()
-  })
+    await store.addHistory(entry)
+    await store.saveSession({ text: 'x', contacts: [] })
 
-  it('compose le chemin dans le dossier de données', () => {
-    // `join` produit « \ » sous Windows : on vérifie la composition, pas le
-    // séparateur.
-    const directory = join('donnees', 'Emails Extractor')
-    const path = storeFilePath(directory)
-    expect(basename(path)).toBe('preferences.json')
-    expect(dirname(path)).toBe(directory)
+    await store.clearEverything()
+
+    expect(store.preferences).toEqual(DEFAULT_PREFERENCES)
+    expect(await store.getHistory()).toEqual([])
+    expect(await store.getSession()).toBeNull()
+    // Rien ne doit repousser après un rechargement de page.
+    const reloaded = new LocalStore(storage, kv)
+    expect(reloaded.preferences).toEqual(DEFAULT_PREFERENCES)
+    expect(await reloaded.getHistory()).toEqual([])
   })
 })

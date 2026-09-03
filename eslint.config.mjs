@@ -2,19 +2,25 @@ import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['out/**', 'release/**', 'node_modules/**'] },
+  { ignores: ['dist/**', 'node_modules/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    // Les scripts d'outillage tournent dans Node, pas dans le renderer.
-    files: ['scripts/**/*.mjs'],
+    // Le service worker vit dans un autre global que la page : ni `window`,
+    // ni `document`, mais `self`, `caches` et `clients`.
+    files: ['src/service-worker.js'],
     languageOptions: {
       globals: {
-        console: 'readonly',
-        process: 'readonly',
-        setTimeout: 'readonly',
-        clearTimeout: 'readonly'
+        self: 'readonly',
+        caches: 'readonly',
+        fetch: 'readonly',
+        Promise: 'readonly',
+        URL: 'readonly'
       }
+    },
+    rules: {
+      // `__PRECACHE__` est remplacé au build par la liste des fichiers.
+      'no-undef': 'off'
     }
   },
   {

@@ -7,7 +7,7 @@ import {
   isSyntaxValid,
   localPartOf,
   suggestDomain
-} from '../src/renderer/core/validate'
+} from '../src/core/validate'
 
 describe('isSyntaxValid', () => {
   it('accepte les formes courantes', () => {

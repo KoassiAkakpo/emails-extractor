@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Extracteur d'emails</title>
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2A8A72" />
+      <stop offset="100%" stop-color="#175A4A" />
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" rx="228" fill="url(#fond)" />
+  <g transform="translate(512 500)">
+    <rect x="-300" y="-190" width="600" height="380" rx="34" fill="#F3F4F1" />
+    <path
+      d="M-300 -156 L0 60 L300 -156"
+      fill="none"
+      stroke="#175A4A"
+      stroke-width="34"
+      stroke-linejoin="round"
+      stroke-linecap="round"
+    />
+    <circle cx="232" cy="150" r="92" fill="#9C7A3C" />
+    <path
+      d="M196 150 l28 30 l56 -62"
+      fill="none"
+      stroke="#F3F4F1"
+      stroke-width="26"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+</svg>

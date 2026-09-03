@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toCsv, toTsv } from '../src/renderer/core/serialize'
+import { toCsv, toTsv } from '../src/core/serialize'
 
 const contacts = [
   { name: 'Alice Martin', email: 'alice@x.org' },

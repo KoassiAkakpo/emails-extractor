@@ -13,11 +13,5 @@
     "noEmit": true,
     "composite": true
   },
-  "include": [
-    "tests/**/*.ts",
-    "src/renderer/**/*.ts",
-    "src/shared/**/*.ts",
-    "src/main/write-file.ts",
-    "src/main/store.ts"
-  ]
+  "include": ["tests/**/*.ts", "src/**/*.ts", "src/env.d.ts"]
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { annotateAll, resetIds } from '../src/renderer/core/annotate'
-import { toCsv, toEmailList, toTsv, toVcf } from '../src/renderer/core/serialize'
+import { annotateAll, resetIds } from '../src/core/annotate'
+import { toCsv, toEmailList, toTsv, toVcf } from '../src/core/serialize'
 
 beforeEach(() => resetIds())
 

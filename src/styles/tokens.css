@@ -1,0 +1,59 @@
+/* Palette et thème, repris tel quel du prototype email-extractor.html. */
+:root {
+  /* Aligne les éléments dessinés par le navigateur (ascenseurs, champs, menus
+     déroulants) sur le thème de la page. C'est ce que faisait l'OS dans la
+     version de bureau via nativeTheme. */
+  color-scheme: light dark;
+  --bg: #f3f4f1;
+  --surface: #ffffff;
+  --surface-2: #eceeea;
+  --ink: #20221f;
+  --muted: #6e7268;
+  --border: #dbddd6;
+  --accent: #1f6f5c;
+  --accent-ink: #0e3f34;
+  --accent-soft: #e3eeea;
+  --gold: #9c7a3c;
+  --gold-soft: #f1e8d6;
+  --danger: #b3452f;
+  --focus: #1f6f5c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #14171a;
+    --surface: #1b1f22;
+    --surface-2: #21262a;
+    --ink: #e9e7e0;
+    --muted: #9ba19b;
+    --border: #33393d;
+    --accent: #3fb79a;
+    --accent-ink: #cdede4;
+    --accent-soft: #1e3833;
+    --gold: #d2ae6d;
+    --gold-soft: #33291a;
+    --danger: #e28468;
+    --focus: #3fb79a;
+  }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #14171a;
+  --surface: #1b1f22;
+  --surface-2: #21262a;
+  --ink: #e9e7e0;
+  --muted: #9ba19b;
+  --border: #33393d;
+  --accent: #3fb79a;
+  --accent-ink: #cdede4;
+  --accent-soft: #1e3833;
+  --gold: #d2ae6d;
+  --gold-soft: #33291a;
+  --danger: #e28468;
+  --focus: #3fb79a;
+}

@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { annotateAll, resetIds } from '../src/renderer/core/annotate'
-import { buildXlsx, columnLetter } from '../src/renderer/core/xlsx'
-import { crc32, createZip } from '../src/renderer/core/zip'
+import { annotateAll, resetIds } from '../src/core/annotate'
+import { buildXlsx, columnLetter } from '../src/core/xlsx'
+import { crc32, createZip } from '../src/core/zip'
 
 beforeEach(() => resetIds())
 

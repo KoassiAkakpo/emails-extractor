@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { dedupeContacts } from '../src/renderer/core/dedupe'
-import { extractContacts } from '../src/renderer/core/extract'
-import { EXAMPLE } from '../src/renderer/core/example'
+import { dedupeContacts } from '../src/core/dedupe'
+import { extractContacts } from '../src/core/extract'
+import { EXAMPLE } from '../src/core/example'
 
 describe('dedupeContacts', () => {
   it('supprime les doublons en ignorant la casse', () => {
